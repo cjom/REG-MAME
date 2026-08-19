@@ -24,6 +24,7 @@ jobs:
       mameversion: ${{ steps.compile_step.outputs.mameversion }}
       dorelease: ${{ steps.compile_step.outputs.dorelease }}
     runs-on: self-hosted
+    timeout-minutes: 4320
     strategy:
       matrix:
         # One build per CPU, not per board: every 64-bit board picks its
@@ -108,7 +109,7 @@ jobs:
           lrmameversion="$(sed -nE 's/.*lrmame([0-9]{4}).*/\1/p' package/emulators/libretro/libretro-mame/libretro-mame.mk)"
           echo "mameversion=${mameversion}"
           echo "lrmameversion=${lrmameversion}"
-          { [ -z "$mameversion" ] || [ -z "$lrmameversion" ] || [ "$mameversion" != "$lrmameversion" ] } && { echo "Version not detected or mismatched."; exit 1; }
+          { [ -z "$mameversion" ] || [ -z "$lrmameversion" ] || [ "$mameversion" != "$lrmameversion" ]; } && { echo "Version not detected or mismatched."; exit 1; }
           echo "mameversion=${mameversion}" >> "$GITHUB_OUTPUT"
           
           # Check if already released and avoid compiling again
@@ -122,7 +123,7 @@ jobs:
             sed -i 's| --rm | --rm --network host |' Makefile
             
             # Enable the flags to build MAME from source
-            sed -i 's/#BR2_PACKAGE_MAME_BUILD_FROM_SOURCE=y/BR2_PACKAGE_MAME_BUILD_FROM_SOURCE=y/'' configs/reglinux-board.common
+            sed -i 's/#BR2_PACKAGE_MAME_BUILD_FROM_SOURCE=y/BR2_PACKAGE_MAME_BUILD_FROM_SOURCE=y/' configs/reglinux-board.common
             
             # Disable CCACHE
             sed -i 's/BR2_CCACHE=y/BR2_CCACHE=n/' configs/reglinux-board.common
