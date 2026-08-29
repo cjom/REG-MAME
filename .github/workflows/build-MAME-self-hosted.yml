@@ -126,13 +126,11 @@ jobs:
             sed -i 's/BR2_CCACHE=y/BR2_CCACHE=n/' configs/reglinux-board.common
             
             # Keep Buildroot's downloads outside the workspace. actions/checkout
-            # runs with clean: true, so a workspace dl/ is wiped before every
-            # leg and all 16 of them re-download the same tarballs. This also
-            # fixes an outright failure: every container mounts
-            # -v $(DL_DIR):/build/buildroot/dl, and docker creates a missing
+            # runs with clean: true, so a workspace dl/ is wiped and re-download
+            # the same tarballs. This also fixes an outright failure: every container
+            # mounts -v $(DL_DIR):/build/buildroot/dl, and docker creates a missing
             # bind-mount source as root:root, which the build - running as
-            # -u $(id -u):$(id -g) - then cannot write into:
-            #   mkdir: cannot create directory '/build/buildroot/dl/m4': Permission denied
+            # -u $(id -u):$(id -g) - then cannot write into.
             # Export it rather than passing DL_DIR=... on the make command line:
             # DL_DIR is not in the Makefile's WRAPPER_VARS, so a command-line
             # assignment would be forwarded into the container through MAKEFLAGS
@@ -221,3 +219,43 @@ jobs:
           prerelease: false
           generate_release_notes: true
           name: MAME binaries ${{ steps.rel.outputs.mameversion }}
+
+      # Keep the release list bounded: the three newest of each family this
+      # workflow publishes, older ones deleted along with their tags (the same
+      # --cleanup-tag idiom the toolchain cache already uses).
+      #
+      # The filter is an ALLOWLIST of the tags this workflow itself creates,
+      # never a denylist. toolchain-<cpu> caches, hand-made releases and older
+      # naming schemes cannot match these patterns, so they are never at risk.
+      # Pruning is scoped to the families actually released in this run.
+      - name: Prune old releases
+        if: ${{ steps.rel.outputs.mameversion != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! command -v gh >/dev/null 2>&1; then
+            echo "::warning::gh is not installed on this runner; skipping release pruning"
+            exit 0
+          fi
+          KEEP=3
+          prune() {
+            pattern="$1"
+            echo "== keeping the ${KEEP} newest releases matching ${pattern}"
+            # Newest first, restrict to this family, then drop the first KEEP.
+            # grep is allowed to match nothing, hence the || true.
+            doomed="$(gh release list --limit 200 --json tagName,createdAt \
+                        --jq 'sort_by(.createdAt) | reverse | .[].tagName' \
+                      | grep -E "${pattern}" | tail -n +$((KEEP + 1)) || true)"
+            if [ -z "${doomed}" ]; then
+              echo "   nothing to remove"
+              return 0
+            fi
+            printf '%s\n' "${doomed}" | while read -r tag; do
+              [ -n "${tag}" ] || continue
+              echo "   deleting ${tag}"
+              gh release delete "${tag}" --cleanup-tag --yes \
+                || echo "::warning::could not delete release ${tag}"
+            done
+          }
+          prune '^[0-9]{4}$'
